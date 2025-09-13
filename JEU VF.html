@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Quête des livres - 10 niveaux</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 0;
+  background: linear-gradient(#87cefa, #d0f0ff);
+  font-family: Arial, sans-serif;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#game-container {
+  width: 820px; height: 620px;
+  position: relative;
+  background: #f0f0f0;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+canvas { border: 2px solid #000; display: none; background: #87cefa; }
+#start-screen, #overlay {
+  position: absolute; inset: 0;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  text-align:center; padding: 20px; background: rgba(255,255,255,0.95);
+}
+#start-screen h1 { margin: 0 0 12px 0; font-size: 28px; }
+#start-screen p { margin: 0 0 18px 0; font-size: 16px; line-height:1.4; max-width:640px; }
+button { cursor:pointer; padding:10px 18px; border-radius:8px; border:none; font-size:18px; }
+#start-btn { background:#2e8b57; color:white; }
+#restart-btn { background:#e74c3c; color:white; margin-top:12px; }
+#overlay { display:none; }
+.overlay-title { font-size:32px; margin-bottom:12px; }
+.overlay-sub { font-size:20px; margin-bottom:16px; }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <div id="start-screen">
+    <h1>La quête des livres perdus 📚</h1>
+    <p>
+      Ta bibliothèque est en péril : des <strong>Toinous sauvages</strong> ont dispersé tes ouvrages à travers 10 mondes.
+      Traverse les niveaux, récupère tous les livres et évite les Toinous pour trouver la <strong>clé secrète</strong>.
+      <br><br>
+      Es-tu prêt à relever le défi ?
+    </p>
+    <button id="start-btn">Commencer</button>
+  </div>
+
+  <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+  <div id="overlay">
+    <div class="overlay-title" id="overlay-title"></div>
+    <div class="overlay-sub" id="overlay-sub"></div>
+    <div>
+      <button id="restart-btn">Rejouer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const startScreen = document.getElementById('start-screen');
+const startBtn = document.getElementById('start-btn');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlaySub = document.getElementById('overlay-sub');
+const restartBtn = document.getElementById('restart-btn');
+
+let gameRunning = false;
+let animationId = null;
+
+// Images
+const backgrounds = [
+  'biblio.png','fond.png','venise.jpg','venise2.jpg','venise3.jpg',
+  'egypte.jpg','egypte2.jpg','egypte3.jpg','perou.jpg','coffre.jpg'
+];
+const playerImg = new Image();
+playerImg.src = 'auri.png';
+const bookImg = new Image(); bookImg.src = 'livre.png';
+const booksImg = new Image(); booksImg.src = 'livres.png';
+const enemyImg = new Image(); enemyImg.src = 'antoine.png';
+let backgroundImg = new Image();
+
+function drawImgOrPlaceholder(img, x, y, w, h, color, label){
+  if(img && img.complete && img.naturalWidth) ctx.drawImage(img,x,y,w,h);
+  else { ctx.fillStyle=color||'#999'; ctx.fillRect(x,y,w,h); if(label){ctx.fillStyle='#fff';ctx.font='12px Arial';ctx.fillText(label,x+6,y+h/2+4);} }
+}
+
+// Joueur
+let player = {x:100,y:400,width:50,height:50,speed:5,dx:0,dy:0,jumpPower:-15,lives:3,score:0,grounded:false};
+let platforms=[],books=[],enemies=[],currentLevel=1;
+
+// 10 niveaux
+const levels = [
+  {platforms:[{x:100,y:500,width:200,height:20},{x:350,y:400,width:200,height:20}],
+   books:[{x:150,y:460,width:30,height:30,type:'livre',collected:false},{x:400,y:360,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:500,y:500,width:50,height:50,direction:'left',speed:2}]},
+  {platforms:[{x:80,y:500,width:200,height:20},{x:300,y:400,width:200,height:20},{x:550,y:300,width:150,height:20}],
+   books:[{x:120,y:460,width:30,height:30,type:'livres',collected:false},{x:350,y:360,width:30,height:30,type:'livre',collected:false},{x:580,y:260,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:400,y:380,width:50,height:50,direction:'left',speed:2},{x:600,y:280,width:50,height:50,direction:'right',speed:2}]},
+  {platforms:[{x:100,y:500,width:150,height:20},{x:300,y:420,width:150,height:20},{x:500,y:340,width:150,height:20},{x:650,y:250,width:150,height:20}],
+   books:[{x:130,y:460,width:30,height:30,type:'livre',collected:false},{x:330,y:380,width:30,height:30,type:'livres',collected:false},{x:530,y:300,width:30,height:30,type:'livre',collected:false},{x:680,y:210,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:500,y:460,width:50,height:50,direction:'right',speed:3},{x:650,y:220,width:50,height:50,direction:'left',speed:3}]},
+  {platforms:[{x:50,y:500,width:120,height:20},{x:200,y:420,width:120,height:20},{x:380,y:340,width:120,height:20},{x:560,y:260,width:120,height:20},{x:700,y:180,width:100,height:20}],
+   books:[{x:70,y:460,width:30,height:30,type:'livres',collected:false},{x:220,y:380,width:30,height:30,type:'livre',collected:false},{x:400,y:300,width:30,height:30,type:'livres',collected:false},{x:580,y:220,width:30,height:30,type:'livre',collected:false},{x:720,y:140,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:300,y:500,width:50,height:50,direction:'right',speed:3},{x:600,y:260,width:50,height:50,direction:'left',speed:3},{x:100,y:420,width:50,height:50,direction:'right',speed:2}]},
+  {platforms:[{x:50,y:520,width:100,height:20},{x:200,y:440,width:100,height:20},{x:350,y:360,width:100,height:20},{x:500,y:280,width:100,height:20},{x:650,y:200,width:100,height:20},{x:720,y:120,width:70,height:20}],
+   books:[{x:70,y:480,width:30,height:30,type:'livre',collected:false},{x:220,y:400,width:30,height:30,type:'livres',collected:false},{x:370,y:320,width:30,height:30,type:'livre',collected:false},{x:520,y:240,width:30,height:30,type:'livres',collected:false},{x:670,y:160,width:30,height:30,type:'livre',collected:false},{x:740,y:80,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:150,y:500,width:50,height:50,direction:'right',speed:3},{x:400,y:360,width:50,height:50,direction:'left',speed:4},{x:600,y:200,width:50,height:50,direction:'right',speed:4}]},
+  {platforms:[{x:100,y:520,width:150,height:20},{x:300,y:450,width:150,height:20},{x:500,y:380,width:150,height:20},{x:700,y:300,width:100,height:20}],
+   books:[{x:130,y:480,width:30,height:30,type:'livre',collected:false},{x:330,y:410,width:30,height:30,type:'livres',collected:false},{x:530,y:340,width:30,height:30,type:'livre',collected:false},{x:720,y:260,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:400,y:450,width:50,height:50,direction:'right',speed:4},{x:600,y:380,width:50,height:50,direction:'left',speed:3}]},
+  {platforms:[{x:50,y:500,width:100,height:20},{x:200,y:420,width:120,height:20},{x:400,y:340,width:120,height:20},{x:600,y:260,width:120,height:20},{x:720,y:180,width:80,height:20}],
+   books:[{x:80,y:460,width:30,height:30,type:'livres',collected:false},{x:220,y:380,width:30,height:30,type:'livre',collected:false},{x:420,y:300,width:30,height:30,type:'livres',collected:false},{x:620,y:220,width:30,height:30,type:'livre',collected:false},{x:740,y:140,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:250,y:420,width:50,height:50,direction:'right',speed:3},{x:500,y:340,width:50,height:50,direction:'left',speed:4},{x:700,y:180,width:50,height:50,direction:'right',speed:4}]},
+  {platforms:[{x:50,y:520,width:150,height:20},{x:250,y:450,width:150,height:20},{x:450,y:380,width:150,height:20},{x:650,y:300,width:150,height:20}],
+   books:[{x:80,y:480,width:30,height:30,type:'livre',collected:false},{x:280,y:410,width:30,height:30,type:'livres',collected:false},{x:480,y:340,width:30,height:30,type:'livre',collected:false},{x:680,y:260,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:200,y:520,width:50,height:50,direction:'right',speed:4},{x:400,y:450,width:50,height:50,direction:'left',speed:4},{x:600,y:300,width:50,height:50,direction:'right',speed:5}]},
+  {platforms:[{x:80,y:520,width:150,height:20},{x:280,y:440,width:150,height:20},{x:480,y:360,width:150,height:20},{x:680,y:280,width:120,height:20}],
+   books:[{x:100,y:480,width:30,height:30,type:'livres',collected:false},{x:300,y:400,width:30,height:30,type:'livre',collected:false},{x:500,y:320,width:30,height:30,type:'livres',collected:false},{x:700,y:240,width:30,height:30,type:'livre',collected:false}],
+   enemies:[{x:250,y:520,width:50,height:50,direction:'right',speed:5},{x:500,y:360,width:50,height:50,direction:'left',speed:5},{x:650,y:280,width:50,height:50,direction:'right',speed:4}]},
+  {platforms:[{x:50,y:520,width:100,height:20},{x:200,y:450,width:100,height:20},{x:350,y:380,width:100,height:20},{x:500,y:310,width:100,height:20},{x:650,y:240,width:100,height:20},{x:750,y:170,width:70,height:20}],
+   books:[{x:70,y:480,width:30,height:30,type:'livre',collected:false},{x:220,y:410,width:30,height:30,type:'livres',collected:false},{x:370,y:340,width:30,height:30,type:'livre',collected:false},{x:520,y:270,width:30,height:30,type:'livres',collected:false},{x:670,y:200,width:30,height:30,type:'livre',collected:false},{x:770,y:130,width:30,height:30,type:'livres',collected:false}],
+   enemies:[{x:150,y:520,width:50,height:50,direction:'right',speed:5},{x:400,y:380,width:50,height:50,direction:'left',speed:6},{x:600,y:240,width:50,height:50,direction:'right',speed:6}]}
+];
+
+// Fonctions : loadLevel, draw, updatePlayer, updateEnemies, checkCollisions, startGame, gameOver, victory, etc.
+function deepClone(obj){ return JSON.parse(JSON.stringify(obj)); }
+function loadLevel(){
+  const lvl = deepClone(levels[currentLevel-1]);
+  platforms = lvl.platforms; books = lvl.books;
+  enemies = lvl.enemies.map(e=>Object.assign({},e));
+  backgroundImg.src = backgrounds[currentLevel-1];
+  enemies.forEach(e=>{if(e.x<player.x+180)e.x=Math.max(e.x+220,300);});
+}
+
+function draw(){
+  if(!gameRunning) return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawImgOrPlaceholder(backgroundImg,0,0,canvas.width,canvas.height,'#87cefa');
+  ctx.fillStyle='#8B4513';
+  platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.width,p.height));
+  books.forEach(b=>{if(!b.collected){drawImgOrPlaceholder(b.type==='livre'?bookImg:booksImg,b.x,b.y,b.width,b.height,'#2d6','L');}});
+  drawImgOrPlaceholder(playerImg,player.x,player.y,player.width,player.height,'#00a','P');
+  enemies.forEach(e=>drawImgOrPlaceholder(enemyImg,e.x,e.y,e.width,e.height,'#c33','T'));
+  ctx.fillStyle="#000"; ctx.font="18px Arial";
+  ctx.fillText(`Vies: ${player.lives}`,12,28); ctx.fillText(`Score: ${player.score}`,12,52); ctx.fillText(`Niveau: ${currentLevel}/${levels.length}`,12,76);
+  updatePlayer(); updateEnemies(); checkCollisions();
+  animationId = requestAnimationFrame(draw);
+}
+
+// Fonctions physiques et collisions
+function updatePlayer(){player.x+=player.dx;if(player.x<0)player.x=0;if(player.x+player.width>canvas.width)player.x=canvas.width-player.width;player.y+=player.dy;player.dy+=1;player.grounded=false;if(player.y+player.height>=canvas.height){player.y=canvas.height-player.height;player.dy=0;player.grounded=true;}platforms.forEach(p=>{if(player.x<p.x+p.width&&player.x+player.width>p.x&&player.y+player.height<=p.y+12&&player.y+player.height+player.dy>=p.y){player.y=p.y-player.height;player.dy=0;player.grounded=true;}});}
+function updateEnemies(){enemies.forEach(e=>{if(e.direction==='right'){e.x+=e.speed;if(e.x+e.width>=canvas.width)e.direction='left';}else{e.x-=e.speed;if(e.x<=0)e.direction='right';}});}
+function rectsOverlap(a,b){return a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;}
+function checkCollisions(){books.forEach(b=>{if(!b.collected&&rectsOverlap(player,b)){b.collected=true;player.score+=(b.type==='livre'?1:3);}});enemies.forEach(e=>{if(rectsOverlap(player,e)){player.lives-=1;player.x=100;player.y=400;player.dx=0;player.dy=0;player.grounded=false;if(player.lives<=0)gameOver();}});const allCollected=books.every(b=>b.collected);if(allCollected){if(currentLevel>=levels.length){victory();}else{currentLevel++;loadLevel();player.x=100;player.y=400;player.dx=0;player.dy=0;player.grounded=false;showTemporaryMessage(`Niveau ${currentLevel-1} terminé ! Prépare-toi pour le niveau ${currentLevel}`,900);}}}
+
+// Ecran démarrage, boutons et victoire/game over
+function startGame(){startScreen.style.display='none';canvas.style.display='block';overlay.style.display='none';gameRunning=true;currentLevel=1;player.lives=3;player.score=0;player.x=100;player.y=400;player.dx=0;player.dy=0;player.grounded=false;loadLevel();cancelAnimationFrame(animationId);draw();}
+function gameOver(){gameRunning=false;cancelAnimationFrame(animationId);overlay.style.display='flex';overlayTitle.textContent="GAME OVER";overlaySub.textContent=`Tu as perdu... Score final : ${player.score}`;}
+function victory(){gameRunning=false;cancelAnimationFrame(animationId);overlay.style.display='flex';overlayTitle.textContent="VICTOIRE !";overlaySub.textContent=`Tu as sauvé la bibliothèque ! Score final : ${player.score}`;const codeEl=document.createElement('div');codeEl.style.marginTop='8px';codeEl.style.fontSize='22px';codeEl.style.fontWeight='700';codeEl.textContent='CODE SECRET : 4B8X12d58DSZ78ju';overlay.appendChild(codeEl);}
+function showTemporaryMessage(text,ms=1000,cb){ctx.save();ctx.fillStyle='rgba(0,0,0,0.6)';ctx.fillRect(0,canvas.height/2-40,canvas.width,80);ctx.fillStyle='#fff';ctx.font='22px Arial';ctx.textAlign='center';ctx.fillText(text,canvas.width/2,canvas.height/2+8);ctx.restore();if(cb)setTimeout(cb,ms);}
+
+// Entrées clavier
+document.addEventListener('keydown',e=>{if(!gameRunning)return;if(e.key==='ArrowLeft')player.dx=-player.speed;if(e.key==='ArrowRight')player.dx=player.speed;if((e.key==='ArrowUp'||e.code==='Space')&&player.grounded){player.dy=player.jumpPower;player.grounded=false;}});
+document.addEventListener('keyup',e=>{if(e.key==='ArrowLeft'&&player.dx<0)player.dx=0;if(e.key==='ArrowRight'&&player.dx>0)player.dx=0;});
+
+// Boutons
+startBtn.addEventListener('click',()=>startGame());
+restartBtn.addEventListener('click',()=>{currentLevel=1;player.lives=3;player.score=0;player.x=100;player.y=400;player.dx=0;player.dy=0;player.grounded=false;overlay.style.display='none';startScreen.style.display='none';canvas.style.display='block';gameRunning=true;loadLevel();draw();});
+</script>
+</body>
+</html>
